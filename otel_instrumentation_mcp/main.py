@@ -90,11 +90,11 @@ with tracer.start_as_current_span("mcp.server.initialize") as span:
     logger.info("Initializing MCP server")
     mcp = FastMCP("Opentelemetry Instrumentation")
 
-    # Create the ASGI apps for both HTTP and SSE transports
+    # Create the ASGI app for HTTP transport
+    # Note: FastMCP v2.x uses http_app() which already supports both HTTP and SSE
     mcp_http_app = mcp.http_app(path="/", transport="http")
-    mcp_sse_app = mcp.sse_app(path="/")
 
-    # Create a FastAPI app and mount both MCP servers
+    # Create a FastAPI app and mount the MCP server
     app = FastAPI(
         title="OpenTelemetry Instrumentation MCP Server",
         description="MCP server for OpenTelemetry instrumentation assistance",
@@ -966,383 +966,10 @@ async def search_opentelemetry_issues(
                 **{
                     SpanAttributes.CODE_FUNCTION: "search_opentelemetry_issues",
                     MCPAttributes.MCP_TOOL_CATEGORY: "issue_management",
+                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"repo={repo},keywords={keywords}",
                     "github.repository": repo,
                     "search.keywords": keywords,
-                    "search.type": "keyword_based",
-                    "api.provider": "github",
-                },
-            )
-
-            # Add structured span event for search start
-            span.add_event(
-                "search_started",
-                create_span_event(
-                    "search_started",
-                    "tool",
-                    tool_name="search_opentelemetry_issues",
-                    repository=repo,
-                    keywords=keywords,
-                    search_type="github_issues",
-                    expected_complexity="medium",
-                ),
-            )
-
-            logger.info(
-                "Searching repository issues",
-                extra={
-                    "repository": repo,
-                    "keywords": keywords,
-                    "session_id": session_id,
-                    "search_type": "keyword_based",
-                },
-            )
-
-            issues = await search_repo_issues(repo, keywords)
-
-            # Add operation metrics with search-specific data
-            output_data = {"issues": issues}
-            add_operation_metrics(
-                span,
-                operation_type="tool",
-                start_time=start_time,
-                output_data=output_data,
-                search_results_count=len(issues),
-                keywords_count=len(keywords.split()),
-                api_calls_made=1,
-                result_relevance="high" if len(issues) > 0 else "none",
-            )
-
-            # Add comprehensive search result attributes
-            add_span_attributes(
-                span,
-                **{
-                    "search.results.count": len(issues),
-                    "search.keywords.count": len(keywords.split()),
-                    "search.success": True,
-                    "search.relevance": "high" if len(issues) > 0 else "none",
-                    "api.response.success": True,
-                },
-            )
-
-            # Add detailed search completion event
-            span.add_event(
-                "issues_searched",
-                create_span_event(
-                    "issues_searched",
-                    "tool",
-                    tool_name="search_opentelemetry_issues",
-                    repository=repo,
-                    keywords=keywords,
-                    results_count=len(issues),
-                    processing_time_ms=int((time.time() - start_time) * 1000),
-                    search_success=True,
-                    api_provider="github",
-                ),
-            )
-
-            logger.info(
-                "Successfully searched issues",
-                extra={
-                    "repository": repo,
-                    "keywords": keywords,
-                    "results_count": len(issues),
-                    "session_id": session_id,
-                    "processing_time_ms": int((time.time() - start_time) * 1000),
-                },
-            )
-
-            return {"issues": issues}
-        except Exception as e:
-            # Enhanced error tracking with search context
-            add_enhanced_error_attributes(
-                span,
-                e,
-                operation="search_issues",
-                repository=repo,
-                keywords=keywords,
-                session_id=session_id,
-                tool_name="search_opentelemetry_issues",
-                processing_time_ms=int((time.time() - start_time) * 1000),
-                search_type="keyword_based",
-            )
-
-            # Add error event
-            span.add_event(
-                "search_failed",
-                create_span_event(
-                    "search_failed",
-                    "tool",
-                    tool_name="search_opentelemetry_issues",
-                    repository=repo,
-                    keywords=keywords,
-                    error_type=e.__class__.__name__,
-                    error_message=str(e),
-                    processing_time_ms=int((time.time() - start_time) * 1000),
-                    operation_stage="github_api_search",
-                ),
-            )
-
-            logger.error(
-                "Failed to search repository issues",
-                exc_info=True,
-                extra={
-                    "repository": repo,
-                    "keywords": keywords,
-                    "error_type": e.__class__.__name__,
-                    "session_id": session_id,
-                    "processing_time_ms": int((time.time() - start_time) * 1000),
-                },
-            )
-            raise
-
-
-@app.get("/issues/search")
-async def search_opentelemetry_issues_http(
-    repo: str = "opentelemetry-python", keywords: str = "metrics"
-):
-    """HTTP endpoint for searching OpenTelemetry repository issues"""
-    result = await search_opentelemetry_issues(repo, keywords)
-    return result
-
-
-@mcp.tool
-async def get_opentelemetry_examples():
-    """Get OpenTelemetry examples
-
-    Returns a list of OpenTelemetry demo services and examples
-    """
-    session_id = extract_session_id_from_request()
-    with create_root_span_context(
-        tracer, "mcp.tool.get_opentelemetry_examples", "tool", session_id
-    ) as span:
-        try:
-            add_span_attributes(
-                span,
-                **{
-                    MCPAttributes.MCP_TOOL_NAME: "get_opentelemetry_examples",
-                    MCPAttributes.MCP_TOOL_ARGUMENTS: "none",
-                    SpanAttributes.CODE_FUNCTION: "get_opentelemetry_examples",
-                },
-            )
-
-            logger.info("Fetching OpenTelemetry examples")
-
-            examples = await get_demo_services_doc()
-
-            span.add_event(
-                "examples_fetched",
-                {
-                    "has_content": "content" in examples,
-                    "has_error": "error" in examples,
-                },
-            )
-
-            logger.info(
-                "Successfully fetched examples",
-                extra={
-                    "has_content": "content" in examples,
-                    "has_error": "error" in examples,
-                },
-            )
-
-            return {"examples": examples}
-        except Exception as e:
-            set_span_error(span, e)
-            logger.error("Failed to fetch OpenTelemetry examples", exc_info=True)
-            raise
-
-
-@app.get("/examples")
-async def get_opentelemetry_examples_http():
-    """HTTP endpoint for getting OpenTelemetry examples"""
-    result = await get_opentelemetry_examples()
-    return result
-
-
-@mcp.tool
-async def get_opentelemetry_examples_by_language(language: str = "python"):
-    """Get OpenTelemetry examples by language
-
-    Returns OpenTelemetry examples for a specific programming language
-
-    Args:
-        language: Programming language (e.g. python, java, go)
-    """
-    session_id = extract_session_id_from_request()
-    with create_root_span_context(
-        tracer, "mcp.tool.get_opentelemetry_examples_by_language", "tool", session_id
-    ) as span:
-        try:
-            add_span_attributes(
-                span,
-                **{
-                    MCPAttributes.MCP_TOOL_NAME: "get_opentelemetry_examples_by_language",
-                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"language={language}",
-                    SpanAttributes.CODE_FUNCTION: "get_opentelemetry_examples_by_language",
-                    "programming.language": language,
-                },
-            )
-
-            logger.info("Fetching examples by language", extra={"language": language})
-
-            examples = await get_demo_services_by_language(language)
-
-            add_span_attributes(
-                span, **{"examples.services.count": len(examples.get("services", []))}
-            )
-
-            span.add_event(
-                "examples_by_language_fetched",
-                {
-                    "language": language,
-                    "services_count": len(examples.get("services", [])),
-                },
-            )
-
-            logger.info(
-                "Successfully fetched examples by language",
-                extra={
-                    "language": language,
-                    "services_count": len(examples.get("services", [])),
-                },
-            )
-
-            return {"examples": examples}
-        except Exception as e:
-            set_span_error(span, e)
-            logger.error(
-                "Failed to fetch examples by language",
-                exc_info=True,
-                extra={"language": language},
-            )
-            raise
-
-
-@app.get("/demo")
-async def get_opentelemetry_examples_by_language_http(language: str = "python"):
-    """HTTP endpoint for getting OpenTelemetry examples by language"""
-    result = await get_opentelemetry_examples_by_language(language)
-    return result
-
-
-@mcp.tool
-async def get_opentelemetry_docs_by_language(
-    language: str = "python", version: str = None
-):
-    """Get OpenTelemetry documentation by language and version
-
-    Returns OpenTelemetry documentation for a specific programming language and version
-
-    Args:
-        language: Programming language (e.g. python, java, go)
-        version: Version to retrieve (e.g. "v1.2.3", "latest", or None for latest)
-    """
-    session_id = extract_session_id_from_request()
-    with create_root_span_context(
-        tracer, "mcp.tool.get_opentelemetry_docs_by_language", "tool", session_id
-    ) as span:
-        try:
-            add_span_attributes(
-                span,
-                **{
-                    MCPAttributes.MCP_TOOL_NAME: "get_opentelemetry_docs_by_language",
-                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"language={language}",
-                    SpanAttributes.CODE_FUNCTION: "get_opentelemetry_docs_by_language",
-                    "programming.language": language,
-                },
-            )
-
-            logger.info(
-                "Fetching documentation by language and version",
-                extra={"language": language, "version": version},
-            )
-
-            # Use unified function with optional version parameter
-            docs = await get_docs_by_language(language, version)
-
-            add_span_attributes(
-                span,
-                **{"docs.sections.count": len(docs) if isinstance(docs, list) else 1},
-            )
-
-            span.add_event(
-                "docs_by_language_fetched",
-                {
-                    "language": language,
-                    "sections_count": len(docs) if isinstance(docs, list) else 1,
-                },
-            )
-
-            logger.info(
-                "Successfully fetched documentation by language",
-                extra={
-                    "language": language,
-                    "sections_count": len(docs) if isinstance(docs, list) else 1,
-                },
-            )
-
-            return {"docs": docs}
-        except Exception as e:
-            set_span_error(span, e)
-            logger.error(
-                "Failed to fetch documentation by language",
-                exc_info=True,
-                extra={"language": language},
-            )
-            raise
-
-
-@mcp.tool
-async def get_semantic_conventions(category: str = None, count: int = 50):
-    """Get OpenTelemetry semantic conventions from the semantic-conventions repository
-
-    Returns semantic conventions from the OpenTelemetry semantic-conventions repository
-    as markdown documentation files.
-
-    Args:
-        category: Optional category filter (e.g., "http", "database", "messaging")
-        count: Maximum number of files to retrieve (default: 50)
-    """
-    import time
-
-    start_time = time.time()
-
-    # Create true root span for this MCP tool operation with session tracking
-    session_id = extract_session_id_from_request()
-    with create_root_span_context(
-        tracer, "mcp.tool.get_semantic_conventions", "tool", session_id
-    ) as span:
-        try:
-            # Add comprehensive MCP operation context
-            input_data = {
-                "category": category,
-                "count": count,
-            }
-            add_mcp_operation_context(
-                span,
-                operation_type="tool",
-                operation_name="get_semantic_conventions",
-                input_data=input_data,
-                tool_category="semantic_conventions",
-                data_source="github_api",
-                cache_enabled=False,
-            )
-
-            # Add tool-specific attributes
-            add_span_attributes(
-                span,
-                **{
-                    SpanAttributes.CODE_FUNCTION: "get_semantic_conventions",
-                    MCPAttributes.MCP_TOOL_CATEGORY: "semantic_conventions",
-                    MCPAttributes.MCP_TOOL_NAME: "get_semantic_conventions",
-                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"category={category}, count={count}",
-                    "github.repository.owner": "open-telemetry",
-                    "github.repository.name": "semantic-conventions",
-                    "semantic_conventions.format_type": "markdown",
-                    "semantic_conventions.category": category or "all",
-                    "semantic_conventions.count": count,
-                    "data.source": "semantic_conventions.py",
-                    "operation.complexity": "high",
+                    "search.complexity": "keyword_based",
                 },
             )
 
@@ -1352,166 +979,507 @@ async def get_semantic_conventions(category: str = None, count: int = 50):
                 create_span_event(
                     "tool_execution_started",
                     "tool",
-                    tool_name="get_semantic_conventions",
-                    format_type="markdown",
-                    category=category or "all",
-                    requested_count=count,
-                    repository="open-telemetry/semantic-conventions",
-                    operation_complexity="high",
+                    tool_name="search_opentelemetry_issues",
+                    expected_operation="search_github_issues",
+                    cache_strategy="check_then_fetch",
                 ),
             )
 
             logger.info(
-                "Fetching semantic conventions",
+                "Searching repository issues",
                 extra={
-                    "format_type": "markdown",
-                    "category": category,
-                    "count": count,
+                    "repository": repo,
+                    "keywords": keywords,
                     "session_id": session_id,
+                    "operation": "search_issues",
+                    "tool_category": "issue_management",
                 },
             )
 
-            # Call the semantic conventions function
-            conventions = await fetch_semantic_conventions(category, count)
+            issues = await search_repo_issues(repo, keywords)
 
-            # Add operation metrics
-            output_data = {"conventions": conventions}
+            # Add operation metrics with detailed results
+            output_data = {"issues": issues}
             add_operation_metrics(
                 span,
                 operation_type="tool",
                 start_time=start_time,
                 output_data=output_data,
-                files_fetched=len(conventions),
-                total_size_bytes=sum(conv.get("size", 0) for conv in conventions),
+                issues_count=len(issues),
+                keywords_count=len(keywords.split()),
+                result_size_bytes=len(str(issues)),
             )
 
+            # Add comprehensive result attributes
             add_span_attributes(
-                span, **{"semantic_conventions.files.fetched": len(conventions)}
+                span,
+                **{
+                    "issues.count": len(issues),
+                    "result.success": True,
+                    "result.type": "issue_search_results",
+                    "keywords": keywords,
+                    "repository": repo,
+                    "performance.category": (
+                        "fast" if (time.time() - start_time) < 0.5 else "normal"
+                    ),
+                },
             )
 
+            # Add detailed completion event
             span.add_event(
-                "semantic_conventions_fetched",
+                "issues_searched",
                 create_span_event(
-                    "semantic_conventions_fetched",
+                    "issues_searched",
                     "tool",
-                    tool_name="get_semantic_conventions",
-                    format_type="markdown",
-                    category=category or "all",
-                    files_fetched=len(conventions),
-                    total_size_bytes=sum(conv.get("size", 0) for conv in conventions),
+                    tool_name="search_opentelemetry_issues",
+                    count=len(issues),
+                    keywords=keywords,
+                    repository=repo,
                     processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(issues)),
                     success=True,
+                    data_source="github_api",
                 ),
             )
 
             logger.info(
-                "Successfully fetched semantic conventions",
+                "Successfully searched issues",
                 extra={
-                    "format_type": "markdown",
-                    "category": category,
-                    "files_fetched": len(conventions),
+                    "repository": repo,
+                    "keywords": keywords,
+                    "issue_count": len(issues),
                     "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
                 },
             )
 
-            return {"conventions": conventions}
+            return {"issues": issues}
         except Exception as e:
-            # Enhanced error tracking with operation context
+            # Enhanced error tracking with comprehensive context
             add_enhanced_error_attributes(
                 span,
                 e,
-                format_type="markdown",
-                category=category or "all",
-                count=count,
-                operation="get_semantic_conventions",
-                tool_name="get_semantic_conventions",
+                operation="search_issues",
                 session_id=session_id,
+                tool_name="search_opentelemetry_issues",
                 processing_time_ms=int((time.time() - start_time) * 1000),
+                repository=repo,
+                keywords=keywords,
+                issues_count=len(issues) if "issues" in locals() else 0,
+                data_source="github_api",
             )
 
             # Add error event
             span.add_event(
-                "semantic_conventions_fetch_failed",
+                "tool_execution_failed",
                 create_span_event(
-                    "semantic_conventions_fetch_failed",
+                    "tool_execution_failed",
                     "tool",
-                    tool_name="get_semantic_conventions",
+                    tool_name="search_opentelemetry_issues",
                     error_type=e.__class__.__name__,
                     error_message=str(e),
-                    format_type="markdown",
-                    category=category or "all",
                     processing_time_ms=int((time.time() - start_time) * 1000),
+                    operation_stage="issue_search",
+                    repository=repo,
+                    keywords=keywords,
                 ),
             )
 
             logger.error(
-                "Failed to fetch semantic conventions",
+                "Failed to search repository issues",
                 exc_info=True,
                 extra={
                     "error_type": e.__class__.__name__,
-                    "format_type": "markdown",
-                    "category": category,
+                    "repository": repo,
+                    "keywords": keywords,
                     "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                    "tool_name": "search_opentelemetry_issues",
                 },
             )
             raise
 
 
-@app.get("/otel-docs")
-async def get_opentelemetry_docs_by_language_http(
-    language: str = "python", version: str = None
+@app.get("/search/issues")
+async def search_opentelemetry_issues_http(
+    repo: str = "opentelemetry-python", keywords: str = "metrics"
 ):
-    """HTTP endpoint for getting OpenTelemetry documentation by language and version"""
-    result = await get_opentelemetry_docs_by_language(language, version)
-    return result
-
-
-@app.get("/semantic-conventions")
-async def get_semantic_conventions_http(category: str = None, count: int = 50):
-    """HTTP endpoint for getting OpenTelemetry semantic conventions"""
-    result = await fetch_semantic_conventions(category, count)
+    """HTTP endpoint for searching OpenTelemetry repository issues"""
+    result = await search_opentelemetry_issues(repo, keywords)
     return result
 
 
 @mcp.tool
-async def get_instrumentation_score_spec():
-    """Get the Instrumentation Score specification
+async def get_opentelemetry_docs(language: str = "python"):
+    """Get OpenTelemetry documentation by language
 
-    Returns the main specification document for the Instrumentation Score standard,
-    which provides a standardized metric for assessing OpenTelemetry instrumentation quality.
+    Returns OpenTelemetry documentation for a specific programming language
+
+    Args:
+        language: Programming language (e.g. python, javascript, go, java)
     """
     import time
 
     start_time = time.time()
 
-    # Create true root span for this MCP tool operation with session tracking
     session_id = extract_session_id_from_request()
     with create_root_span_context(
-        tracer, "mcp.tool.get_instrumentation_score_spec", "tool", session_id
+        tracer, "mcp.tool.get_opentelemetry_docs", "tool", session_id
     ) as span:
         try:
             # Add comprehensive MCP operation context
+            input_data = {"language": language}
             add_mcp_operation_context(
                 span,
                 operation_type="tool",
-                operation_name="get_instrumentation_score_spec",
-                input_data={},
-                tool_category="instrumentation_quality",
-                data_source="github_raw",
-                cache_enabled=False,
+                operation_name="get_opentelemetry_docs",
+                input_data=input_data,
+                tool_category="documentation_access",
+                data_source="static_html",
+                cache_enabled=True,
             )
 
             # Add tool-specific attributes
             add_span_attributes(
                 span,
                 **{
-                    SpanAttributes.CODE_FUNCTION: "get_instrumentation_score_spec",
-                    MCPAttributes.MCP_TOOL_CATEGORY: "instrumentation_quality",
-                    MCPAttributes.MCP_TOOL_NAME: "get_instrumentation_score_spec",
-                    "github.repository.owner": "instrumentation-score",
-                    "github.repository.name": "spec",
-                    "document.type": "specification",
-                    "data.source": "instrumentation_score.py",
+                    SpanAttributes.CODE_FUNCTION: "get_opentelemetry_docs",
+                    MCPAttributes.MCP_TOOL_CATEGORY: "documentation_access",
+                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"language={language}",
+                    "documentation.language": language,
+                    "data.source": "static_html",
+                },
+            )
+
+            # Add structured span event for tool start
+            span.add_event(
+                "tool_execution_started",
+                create_span_event(
+                    "tool_execution_started",
+                    "tool",
+                    tool_name="get_opentelemetry_docs",
+                    expected_operation="fetch_documentation",
+                    cache_strategy="check_then_fetch",
+                ),
+            )
+
+            logger.info(
+                "Fetching OpenTelemetry documentation",
+                extra={
+                    "language": language,
+                    "session_id": session_id,
+                    "operation": "get_docs",
+                    "tool_category": "documentation_access",
+                },
+            )
+
+            docs = await get_docs_by_language(language)
+
+            # Add operation metrics with detailed results
+            output_data = {"docs": docs}
+            add_operation_metrics(
+                span,
+                operation_type="tool",
+                start_time=start_time,
+                output_data=output_data,
+                docs_length=len(str(docs)),
+                language=language,
+                result_size_bytes=len(str(docs)),
+            )
+
+            # Add comprehensive result attributes
+            add_span_attributes(
+                span,
+                **{
+                    "docs.length": len(str(docs)),
+                    "result.success": True,
+                    "result.type": "documentation",
+                    "language": language,
+                    "performance.category": (
+                        "fast" if (time.time() - start_time) < 0.1 else "normal"
+                    ),
+                },
+            )
+
+            # Add detailed completion event
+            span.add_event(
+                "docs_fetched",
+                create_span_event(
+                    "docs_fetched",
+                    "tool",
+                    tool_name="get_opentelemetry_docs",
+                    docs_length=len(str(docs)),
+                    language=language,
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(docs)),
+                    success=True,
+                    data_source="static_html",
+                ),
+            )
+
+            logger.info(
+                "Successfully fetched documentation",
+                extra={
+                    "language": language,
+                    "docs_length": len(str(docs)),
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                },
+            )
+
+            return {"docs": docs}
+        except Exception as e:
+            # Enhanced error tracking with comprehensive context
+            add_enhanced_error_attributes(
+                span,
+                e,
+                operation="get_docs",
+                session_id=session_id,
+                tool_name="get_opentelemetry_docs",
+                processing_time_ms=int((time.time() - start_time) * 1000),
+                language=language,
+                docs_length=len(docs) if "docs" in locals() else 0,
+                data_source="static_html",
+            )
+
+            # Add error event
+            span.add_event(
+                "tool_execution_failed",
+                create_span_event(
+                    "tool_execution_failed",
+                    "tool",
+                    tool_name="get_opentelemetry_docs",
+                    error_type=e.__class__.__name__,
+                    error_message=str(e),
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    operation_stage="documentation_fetch",
+                    language=language,
+                ),
+            )
+
+            logger.error(
+                "Failed to fetch OpenTelemetry documentation",
+                exc_info=True,
+                extra={
+                    "error_type": e.__class__.__name__,
+                    "language": language,
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                    "tool_name": "get_opentelemetry_docs",
+                },
+            )
+            raise
+
+
+@app.get("/docs/{language}")
+async def get_opentelemetry_docs_http(language: str = "python"):
+    """HTTP endpoint for getting OpenTelemetry documentation"""
+    result = await get_opentelemetry_docs(language)
+    return result
+
+
+@mcp.tool
+async def get_opentelemetry_examples(language: str = "python"):
+    """Get OpenTelemetry examples by language
+
+    Returns OpenTelemetry code examples for a specific programming language
+
+    Args:
+        language: Programming language (e.g. python, javascript, go, java)
+    """
+    import time
+
+    start_time = time.time()
+
+    session_id = extract_session_id_from_request()
+    with create_root_span_context(
+        tracer, "mcp.tool.get_opentelemetry_examples", "tool", session_id
+    ) as span:
+        try:
+            # Add comprehensive MCP operation context
+            input_data = {"language": language}
+            add_mcp_operation_context(
+                span,
+                operation_type="tool",
+                operation_name="get_opentelemetry_examples",
+                input_data=input_data,
+                tool_category="examples_access",
+                data_source="static_html",
+                cache_enabled=True,
+            )
+
+            # Add tool-specific attributes
+            add_span_attributes(
+                span,
+                **{
+                    SpanAttributes.CODE_FUNCTION: "get_opentelemetry_examples",
+                    MCPAttributes.MCP_TOOL_CATEGORY: "examples_access",
+                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"language={language}",
+                    "examples.language": language,
+                    "data.source": "static_html",
+                },
+            )
+
+            # Add structured span event for tool start
+            span.add_event(
+                "tool_execution_started",
+                create_span_event(
+                    "tool_execution_started",
+                    "tool",
+                    tool_name="get_opentelemetry_examples",
+                    expected_operation="fetch_examples",
+                    cache_strategy="check_then_fetch",
+                ),
+            )
+
+            logger.info(
+                "Fetching OpenTelemetry examples",
+                extra={
+                    "language": language,
+                    "session_id": session_id,
+                    "operation": "get_examples",
+                    "tool_category": "examples_access",
+                },
+            )
+
+            examples = await get_demo_services_by_language(language)
+
+            # Add operation metrics with detailed results
+            output_data = {"examples": examples}
+            add_operation_metrics(
+                span,
+                operation_type="tool",
+                start_time=start_time,
+                output_data=output_data,
+                examples_length=len(str(examples)),
+                language=language,
+                result_size_bytes=len(str(examples)),
+            )
+
+            # Add comprehensive result attributes
+            add_span_attributes(
+                span,
+                **{
+                    "examples.length": len(str(examples)),
+                    "result.success": True,
+                    "result.type": "code_examples",
+                    "language": language,
+                    "performance.category": (
+                        "fast" if (time.time() - start_time) < 0.1 else "normal"
+                    ),
+                },
+            )
+
+            # Add detailed completion event
+            span.add_event(
+                "examples_fetched",
+                create_span_event(
+                    "examples_fetched",
+                    "tool",
+                    tool_name="get_opentelemetry_examples",
+                    examples_length=len(str(examples)),
+                    language=language,
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(examples)),
+                    success=True,
+                    data_source="static_html",
+                ),
+            )
+
+            logger.info(
+                "Successfully fetched examples",
+                extra={
+                    "language": language,
+                    "examples_length": len(str(examples)),
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                },
+            )
+
+            return {"examples": examples}
+        except Exception as e:
+            # Enhanced error tracking with comprehensive context
+            add_enhanced_error_attributes(
+                span,
+                e,
+                operation="get_examples",
+                session_id=session_id,
+                tool_name="get_opentelemetry_examples",
+                processing_time_ms=int((time.time() - start_time) * 1000),
+                language=language,
+                examples_length=len(examples) if "examples" in locals() else 0,
+                data_source="static_html",
+            )
+
+            # Add error event
+            span.add_event(
+                "tool_execution_failed",
+                create_span_event(
+                    "tool_execution_failed",
+                    "tool",
+                    tool_name="get_opentelemetry_examples",
+                    error_type=e.__class__.__name__,
+                    error_message=str(e),
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    operation_stage="examples_fetch",
+                    language=language,
+                ),
+            )
+
+            logger.error(
+                "Failed to fetch OpenTelemetry examples",
+                exc_info=True,
+                extra={
+                    "error_type": e.__class__.__name__,
+                    "language": language,
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                    "tool_name": "get_opentelemetry_examples",
+                },
+            )
+            raise
+
+
+@app.get("/examples/{language}")
+async def get_opentelemetry_examples_http(language: str = "python"):
+    """HTTP endpoint for getting OpenTelemetry examples"""
+    result = await get_opentelemetry_examples(language)
+    return result
+
+
+@mcp.tool
+async def get_semantic_conventions():
+    """Get OpenTelemetry semantic conventions
+
+    Returns OpenTelemetry semantic conventions for attributes
+    """
+    import time
+
+    start_time = time.time()
+
+    session_id = extract_session_id_from_request()
+    with create_root_span_context(
+        tracer, "mcp.tool.get_semantic_conventions", "tool", session_id
+    ) as span:
+        try:
+            # Add comprehensive MCP operation context
+            add_mcp_operation_context(
+                span,
+                operation_type="tool",
+                operation_name="get_semantic_conventions",
+                input_data={},
+                tool_category="semantic_conventions_access",
+                data_source="github_api",
+                cache_enabled=True,
+            )
+
+            # Add tool-specific attributes
+            add_span_attributes(
+                span,
+                **{
+                    SpanAttributes.CODE_FUNCTION: "get_semantic_conventions",
+                    MCPAttributes.MCP_TOOL_CATEGORY: "semantic_conventions_access",
+                    "data.source": "github_api",
                     "operation.complexity": "low",
                 },
             )
@@ -1522,45 +1490,201 @@ async def get_instrumentation_score_spec():
                 create_span_event(
                     "tool_execution_started",
                     "tool",
-                    tool_name="get_instrumentation_score_spec",
-                    document_type="specification",
-                    repository="instrumentation-score/spec",
-                    operation_complexity="low",
+                    tool_name="get_semantic_conventions",
+                    expected_operation="fetch_semantic_conventions",
+                    cache_strategy="check_then_fetch",
                 ),
             )
 
             logger.info(
-                "Fetching instrumentation score specification",
+                "Fetching OpenTelemetry semantic conventions",
                 extra={
                     "session_id": session_id,
-                    "operation": "get_spec",
-                    "tool_category": "instrumentation_quality",
+                    "operation": "get_semantic_conventions",
+                    "tool_category": "semantic_conventions_access",
                 },
             )
 
-            specification = await fetch_instrumentation_score_specification()
+            conventions = await fetch_semantic_conventions()
 
-            # Add operation metrics
-            output_data = {"specification": specification}
+            # Add operation metrics with detailed results
+            output_data = {"conventions": conventions}
             add_operation_metrics(
                 span,
                 operation_type="tool",
                 start_time=start_time,
                 output_data=output_data,
-                content_length=len(specification),
-                document_type="specification",
+                conventions_count=len(conventions) if isinstance(conventions, dict) else 0,
+                result_size_bytes=len(str(conventions)),
             )
 
             # Add comprehensive result attributes
             add_span_attributes(
                 span,
                 **{
-                    "specification.content_length": len(specification),
+                    "conventions.count": len(conventions) if isinstance(conventions, dict) else 0,
                     "result.success": True,
-                    "result.type": "specification_document",
-                    "document.format": "markdown",
+                    "result.type": "semantic_conventions",
+                    "data.freshness": "cached",
                     "performance.category": (
-                        "fast" if (time.time() - start_time) < 1.0 else "normal"
+                        "fast" if (time.time() - start_time) < 0.1 else "normal"
+                    ),
+                },
+            )
+
+            # Add detailed completion event
+            span.add_event(
+                "conventions_fetched",
+                create_span_event(
+                    "conventions_fetched",
+                    "tool",
+                    tool_name="get_semantic_conventions",
+                    count=len(conventions) if isinstance(conventions, dict) else 0,
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(conventions)),
+                    success=True,
+                    data_source="github_api",
+                ),
+            )
+
+            logger.info(
+                "Successfully fetched semantic conventions",
+                extra={
+                    "conventions_count": len(conventions) if isinstance(conventions, dict) else 0,
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                },
+            )
+
+            return {"conventions": conventions}
+        except Exception as e:
+            # Enhanced error tracking with comprehensive context
+            add_enhanced_error_attributes(
+                span,
+                e,
+                operation="get_semantic_conventions",
+                session_id=session_id,
+                tool_name="get_semantic_conventions",
+                processing_time_ms=int((time.time() - start_time) * 1000),
+                conventions_count=len(conventions) if "conventions" in locals() and isinstance(conventions, dict) else 0,
+                data_source="github_api",
+            )
+
+            # Add error event
+            span.add_event(
+                "tool_execution_failed",
+                create_span_event(
+                    "tool_execution_failed",
+                    "tool",
+                    tool_name="get_semantic_conventions",
+                    error_type=e.__class__.__name__,
+                    error_message=str(e),
+                    processing_time_ms=int((time.time() - start_time) * 1000),
+                    operation_stage="semantic_conventions_fetch",
+                ),
+            )
+
+            logger.error(
+                "Failed to fetch OpenTelemetry semantic conventions",
+                exc_info=True,
+                extra={
+                    "error_type": e.__class__.__name__,
+                    "session_id": session_id,
+                    "processing_time_ms": int((time.time() - start_time) * 1000),
+                    "tool_name": "get_semantic_conventions",
+                },
+            )
+            raise
+
+
+@app.get("/semantic-conventions")
+async def get_semantic_conventions_http():
+    """HTTP endpoint for getting OpenTelemetry semantic conventions"""
+    result = await get_semantic_conventions()
+    return result
+
+
+@mcp.tool
+async def get_instrumentation_score_specification():
+    """Get Instrumentation Score specification
+
+    Returns the Instrumentation Score specification and rules
+    """
+    import time
+
+    start_time = time.time()
+
+    session_id = extract_session_id_from_request()
+    with create_root_span_context(
+        tracer, "mcp.tool.get_instrumentation_score_specification", "tool", session_id
+    ) as span:
+        try:
+            # Add comprehensive MCP operation context
+            add_mcp_operation_context(
+                span,
+                operation_type="tool",
+                operation_name="get_instrumentation_score_specification",
+                input_data={},
+                tool_category="instrumentation_score_access",
+                data_source="github_api",
+                cache_enabled=True,
+            )
+
+            # Add tool-specific attributes
+            add_span_attributes(
+                span,
+                **{
+                    SpanAttributes.CODE_FUNCTION: "get_instrumentation_score_specification",
+                    MCPAttributes.MCP_TOOL_CATEGORY: "instrumentation_score_access",
+                    "data.source": "github_api",
+                    "operation.complexity": "low",
+                },
+            )
+
+            # Add structured span event for tool start
+            span.add_event(
+                "tool_execution_started",
+                create_span_event(
+                    "tool_execution_started",
+                    "tool",
+                    tool_name="get_instrumentation_score_specification",
+                    expected_operation="fetch_score_specification",
+                    cache_strategy="check_then_fetch",
+                ),
+            )
+
+            logger.info(
+                "Fetching Instrumentation Score specification",
+                extra={
+                    "session_id": session_id,
+                    "operation": "get_instrumentation_score_specification",
+                    "tool_category": "instrumentation_score_access",
+                },
+            )
+
+            specification = await fetch_instrumentation_score_specification()
+
+            # Add operation metrics with detailed results
+            output_data = {"specification": specification}
+            add_operation_metrics(
+                span,
+                operation_type="tool",
+                start_time=start_time,
+                output_data=output_data,
+                specification_length=len(str(specification)),
+                result_size_bytes=len(str(specification)),
+            )
+
+            # Add comprehensive result attributes
+            add_span_attributes(
+                span,
+                **{
+                    "specification.length": len(str(specification)),
+                    "result.success": True,
+                    "result.type": "instrumentation_score_specification",
+                    "data.freshness": "cached",
+                    "performance.category": (
+                        "fast" if (time.time() - start_time) < 0.1 else "normal"
                     ),
                 },
             )
@@ -1571,18 +1695,19 @@ async def get_instrumentation_score_spec():
                 create_span_event(
                     "specification_fetched",
                     "tool",
-                    tool_name="get_instrumentation_score_spec",
-                    content_length=len(specification),
+                    tool_name="get_instrumentation_score_specification",
+                    specification_length=len(str(specification)),
                     processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(specification)),
                     success=True,
-                    document_format="markdown",
+                    data_source="github_api",
                 ),
             )
 
             logger.info(
-                "Successfully fetched instrumentation score specification",
+                "Successfully fetched Instrumentation Score specification",
                 extra={
-                    "content_length": len(specification),
+                    "specification_length": len(str(specification)),
                     "session_id": session_id,
                     "processing_time_ms": int((time.time() - start_time) * 1000),
                 },
@@ -1594,12 +1719,12 @@ async def get_instrumentation_score_spec():
             add_enhanced_error_attributes(
                 span,
                 e,
-                operation="get_instrumentation_score_spec",
+                operation="get_instrumentation_score_specification",
                 session_id=session_id,
-                tool_name="get_instrumentation_score_spec",
+                tool_name="get_instrumentation_score_specification",
                 processing_time_ms=int((time.time() - start_time) * 1000),
-                document_type="specification",
-                data_source="github_raw",
+                specification_length=len(specification) if "specification" in locals() else 0,
+                data_source="github_api",
             )
 
             # Add error event
@@ -1608,7 +1733,7 @@ async def get_instrumentation_score_spec():
                 create_span_event(
                     "tool_execution_failed",
                     "tool",
-                    tool_name="get_instrumentation_score_spec",
+                    tool_name="get_instrumentation_score_specification",
                     error_type=e.__class__.__name__,
                     error_message=str(e),
                     processing_time_ms=int((time.time() - start_time) * 1000),
@@ -1617,61 +1742,49 @@ async def get_instrumentation_score_spec():
             )
 
             logger.error(
-                "Failed to fetch instrumentation score specification",
+                "Failed to fetch Instrumentation Score specification",
                 exc_info=True,
                 extra={
                     "error_type": e.__class__.__name__,
                     "session_id": session_id,
                     "processing_time_ms": int((time.time() - start_time) * 1000),
-                    "tool_name": "get_instrumentation_score_spec",
+                    "tool_name": "get_instrumentation_score_specification",
                 },
             )
             raise
 
 
+@app.get("/instrumentation-score/specification")
+async def get_instrumentation_score_specification_http():
+    """HTTP endpoint for getting Instrumentation Score specification"""
+    result = await get_instrumentation_score_specification()
+    return result
+
+
 @mcp.tool
-async def get_instrumentation_score_rules(
-    rule_ids: str = None, impact_levels: str = None, targets: str = None
-):
+async def get_instrumentation_score_rules():
     """Get Instrumentation Score rules
 
-    Returns scoring rules from the Instrumentation Score specification.
-    Rules can be filtered by ID, impact level, or target type.
-
-    Args:
-        rule_ids: Comma-separated list of rule IDs to fetch (e.g., "RES-001,SPA-001")
-        impact_levels: Comma-separated list of impact levels (e.g., "Critical,Important")
-        targets: Comma-separated list of targets (e.g., "Resource,Span")
+    Returns the Instrumentation Score rules for evaluation
     """
     import time
 
     start_time = time.time()
 
-    # Parse comma-separated parameters
-    rule_ids_list = rule_ids.split(",") if rule_ids else None
-    impact_levels_list = impact_levels.split(",") if impact_levels else None
-    targets_list = targets.split(",") if targets else None
-
-    # Create true root span for this MCP tool operation with session tracking
     session_id = extract_session_id_from_request()
     with create_root_span_context(
         tracer, "mcp.tool.get_instrumentation_score_rules", "tool", session_id
     ) as span:
         try:
             # Add comprehensive MCP operation context
-            input_data = {
-                "rule_ids": rule_ids_list,
-                "impact_levels": impact_levels_list,
-                "targets": targets_list,
-            }
             add_mcp_operation_context(
                 span,
                 operation_type="tool",
                 operation_name="get_instrumentation_score_rules",
-                input_data=input_data,
-                tool_category="instrumentation_quality",
+                input_data={},
+                tool_category="instrumentation_score_access",
                 data_source="github_api",
-                cache_enabled=False,
+                cache_enabled=True,
             )
 
             # Add tool-specific attributes
@@ -1679,16 +1792,9 @@ async def get_instrumentation_score_rules(
                 span,
                 **{
                     SpanAttributes.CODE_FUNCTION: "get_instrumentation_score_rules",
-                    MCPAttributes.MCP_TOOL_CATEGORY: "instrumentation_quality",
-                    MCPAttributes.MCP_TOOL_NAME: "get_instrumentation_score_rules",
-                    MCPAttributes.MCP_TOOL_ARGUMENTS: f"rule_ids={rule_ids}, impact_levels={impact_levels}, targets={targets}",
-                    "github.repository.owner": "instrumentation-score",
-                    "github.repository.name": "spec",
-                    "rules.filter.rule_ids": rule_ids or "all",
-                    "rules.filter.impact_levels": impact_levels or "all",
-                    "rules.filter.targets": targets or "all",
-                    "data.source": "instrumentation_score.py",
-                    "operation.complexity": "medium",
+                    MCPAttributes.MCP_TOOL_CATEGORY: "instrumentation_score_access",
+                    "data.source": "github_api",
+                    "operation.complexity": "low",
                 },
             )
 
@@ -1699,55 +1805,43 @@ async def get_instrumentation_score_rules(
                     "tool_execution_started",
                     "tool",
                     tool_name="get_instrumentation_score_rules",
-                    rule_ids_filter=rule_ids or "all",
-                    impact_levels_filter=impact_levels or "all",
-                    targets_filter=targets or "all",
-                    repository="instrumentation-score/spec",
-                    operation_complexity="medium",
+                    expected_operation="fetch_score_rules",
+                    cache_strategy="check_then_fetch",
                 ),
             )
 
             logger.info(
-                "Fetching instrumentation score rules",
+                "Fetching Instrumentation Score rules",
                 extra={
-                    "rule_ids": rule_ids,
-                    "impact_levels": impact_levels,
-                    "targets": targets,
                     "session_id": session_id,
-                    "operation": "get_rules",
-                    "tool_category": "instrumentation_quality",
+                    "operation": "get_instrumentation_score_rules",
+                    "tool_category": "instrumentation_score_access",
                 },
             )
 
-            rules_data = await fetch_instrumentation_score_rules(
-                rule_ids=rule_ids_list,
-                impact_levels=impact_levels_list,
-                targets=targets_list,
-            )
+            rules = await fetch_instrumentation_score_rules()
 
-            # Add operation metrics
-            output_data = {"rules_data": rules_data}
+            # Add operation metrics with detailed results
+            output_data = {"rules": rules}
             add_operation_metrics(
                 span,
                 operation_type="tool",
                 start_time=start_time,
                 output_data=output_data,
-                rules_fetched=rules_data["metadata"]["fetched"],
-                rules_filtered=rules_data["metadata"]["filtered_out"],
-                total_available=rules_data["metadata"]["total_available"],
+                rules_count=len(rules) if isinstance(rules, dict) else 0,
+                result_size_bytes=len(str(rules)),
             )
 
             # Add comprehensive result attributes
             add_span_attributes(
                 span,
                 **{
-                    "rules.fetched": rules_data["metadata"]["fetched"],
-                    "rules.filtered_out": rules_data["metadata"]["filtered_out"],
-                    "rules.total_available": rules_data["metadata"]["total_available"],
+                    "rules.count": len(rules) if isinstance(rules, dict) else 0,
                     "result.success": True,
-                    "result.type": "rules_collection",
+                    "result.type": "instrumentation_score_rules",
+                    "data.freshness": "cached",
                     "performance.category": (
-                        "fast" if (time.time() - start_time) < 2.0 else "normal"
+                        "fast" if (time.time() - start_time) < 0.1 else "normal"
                     ),
                 },
             )
@@ -1759,38 +1853,34 @@ async def get_instrumentation_score_rules(
                     "rules_fetched",
                     "tool",
                     tool_name="get_instrumentation_score_rules",
-                    rules_fetched=rules_data["metadata"]["fetched"],
-                    rules_filtered=rules_data["metadata"]["filtered_out"],
-                    total_available=rules_data["metadata"]["total_available"],
+                    count=len(rules) if isinstance(rules, dict) else 0,
                     processing_time_ms=int((time.time() - start_time) * 1000),
+                    result_size_bytes=len(str(rules)),
                     success=True,
+                    data_source="github_api",
                 ),
             )
 
             logger.info(
-                "Successfully fetched instrumentation score rules",
+                "Successfully fetched Instrumentation Score rules",
                 extra={
-                    "rules_fetched": rules_data["metadata"]["fetched"],
-                    "rules_filtered": rules_data["metadata"]["filtered_out"],
-                    "total_available": rules_data["metadata"]["total_available"],
+                    "rules_count": len(rules) if isinstance(rules, dict) else 0,
                     "session_id": session_id,
                     "processing_time_ms": int((time.time() - start_time) * 1000),
                 },
             )
 
-            return rules_data
+            return {"rules": rules}
         except Exception as e:
             # Enhanced error tracking with comprehensive context
             add_enhanced_error_attributes(
                 span,
                 e,
                 operation="get_instrumentation_score_rules",
-                rule_ids=rule_ids or "all",
-                impact_levels=impact_levels or "all",
-                targets=targets or "all",
                 session_id=session_id,
                 tool_name="get_instrumentation_score_rules",
                 processing_time_ms=int((time.time() - start_time) * 1000),
+                rules_count=len(rules) if "rules" in locals() and isinstance(rules, dict) else 0,
                 data_source="github_api",
             )
 
@@ -1809,13 +1899,10 @@ async def get_instrumentation_score_rules(
             )
 
             logger.error(
-                "Failed to fetch instrumentation score rules",
+                "Failed to fetch Instrumentation Score rules",
                 exc_info=True,
                 extra={
                     "error_type": e.__class__.__name__,
-                    "rule_ids": rule_ids,
-                    "impact_levels": impact_levels,
-                    "targets": targets,
                     "session_id": session_id,
                     "processing_time_ms": int((time.time() - start_time) * 1000),
                     "tool_name": "get_instrumentation_score_rules",
@@ -1824,245 +1911,73 @@ async def get_instrumentation_score_rules(
             raise
 
 
-# Add health check endpoint for Kubernetes
-@app.get("/health")
-async def health_check():
-    """Health check endpoint for Kubernetes probes.
-
-    Returns comprehensive health status including:
-    - Service status
-    - MCP server availability
-    - Environment configuration
-    - Cache status
-    """
-    try:
-        # Basic health check - if we can respond, the service is running
-        health_status = {
-            "status": "healthy",
-            "service": "otel-instrumentation-mcp-server",
-            "timestamp": asyncio.get_event_loop().time(),
-            "transport": os.getenv("MCP_TRANSPORT", "stdio"),
-            "port": os.getenv("SERVICE_PORT") or os.getenv("MCP_PORT", "8080"),
-            "mcp_available": True,
-        }
-
-        # Add cache health status
-        try:
-            cache_health = await cache_manager.health_check()
-            health_status["cache"] = cache_health
-        except Exception as cache_error:
-            health_status["cache"] = {
-                "status": "unhealthy",
-                "error": str(cache_error),
-            }
-
-        return health_status
-    except Exception as e:
-        # Only log errors for health checks, not successful ones
-        logger.error("Health check failed", exc_info=True)
-
-        # Return unhealthy status if any critical component fails
-        return {
-            "status": "unhealthy",
-            "service": "otel-instrumentation-mcp-server",
-            "error": str(e),
-            "timestamp": asyncio.get_event_loop().time(),
-        }
-
-
-# Add readiness check endpoint for more specific readiness validation
-@app.get("/ready")
-async def readiness_check():
-    """Readiness check endpoint for Kubernetes readiness probes.
-
-    This endpoint performs more thorough checks to determine if the service
-    is ready to accept traffic, including MCP server initialization status.
-    """
-    try:
-        # Check if MCP server is properly initialized
-        mcp_ready = mcp is not None
-
-        # Check if FastAPI app is properly configured
-        app_ready = app is not None and len(app.routes) > 0
-
-        # All systems ready
-        if mcp_ready and app_ready:
-            return {
-                "status": "ready",
-                "service": "otel-instrumentation-mcp-server",
-                "mcp_initialized": mcp_ready,
-                "app_initialized": app_ready,
-                "timestamp": asyncio.get_event_loop().time(),
-            }
-        else:
-            # Only log when not ready (which is unusual and worth noting)
-            logger.warning(
-                "Service not ready",
-                extra={"mcp_initialized": mcp_ready, "app_initialized": app_ready},
-            )
-            return {
-                "status": "not_ready",
-                "service": "otel-instrumentation-mcp-server",
-                "mcp_initialized": mcp_ready,
-                "app_initialized": app_ready,
-                "timestamp": asyncio.get_event_loop().time(),
-            }
-    except Exception as e:
-        # Only log errors for readiness checks
-        logger.error("Readiness check failed", exc_info=True)
-        return {
-            "status": "not_ready",
-            "service": "otel-instrumentation-mcp-server",
-            "error": str(e),
-            "timestamp": asyncio.get_event_loop().time(),
-        }
-
-
-# Add cache status endpoint
-@app.get("/cache/status")
-async def cache_status():
-    """Cache status endpoint for monitoring cache health and statistics."""
-    try:
-        cache_health = await cache_manager.health_check()
-        return {
-            "cache": cache_health,
-            "cache_enabled": os.getenv("CACHE_ENABLED", "false").lower() == "true",
-            "cache_backend": os.getenv("CACHE_BACKEND", "memory").lower(),
-        }
-    except Exception as e:
-        logger.error("Cache status check failed", exc_info=True)
-        return {
-            "cache": {
-                "status": "error",
-                "error": "Cache status check failed",
-            },
-            "cache_enabled": os.getenv("CACHE_ENABLED", "false").lower() == "true",
-            "cache_backend": os.getenv("CACHE_BACKEND", "memory").lower(),
-        }
-
-
-# Add root endpoint
-@app.get("/")
-async def root():
-    """Root endpoint with service information."""
-    return {
-        "service": "OpenTelemetry Instrumentation MCP Server",
-        "mcp_http_endpoint": "/mcp/",
-        "mcp_sse_endpoint": "/sse/",
-        "health_endpoint": "/health",
-        "cache_status_endpoint": "/cache/status",
-    }
-
-
-# Mount the MCP servers at different paths for proper MCP protocol support
-app.mount("/mcp", mcp_http_app)  # HTTP streaming transport
-app.mount("/sse", mcp_sse_app)  # SSE transport
-
-
-def setup_signal_handlers():
-    """Set up signal handlers for graceful shutdown."""
-
-    def signal_handler(signum, frame):
-        signal_name = "SIGTERM" if signum == signal.SIGTERM else "SIGINT"
-        print(f"\nReceived {signal_name}. Shutting down gracefully...")
-        sys.exit(0)
-
-    # Handle SIGTERM (Kubernetes sends this for graceful shutdown)
-    signal.signal(signal.SIGTERM, signal_handler)
-    # Handle SIGINT (Ctrl+C) - but let uvicorn handle it for HTTP servers
-    if (
-        os.getenv("SERVICE_PORT") is None
-        and os.getenv("MCP_TRANSPORT", "stdio").lower() == "stdio"
-    ):
-        signal.signal(signal.SIGINT, signal_handler)
+@app.get("/instrumentation-score/rules")
+async def get_instrumentation_score_rules_http():
+    """HTTP endpoint for getting Instrumentation Score rules"""
+    result = await get_instrumentation_score_rules()
+    return result
 
 
 def main():
-    """Main entry point for the MCP server."""
-    with tracer.start_as_current_span("mcp.server.main") as span:
+    """Main entry point for the MCP server"""
+    # Determine transport type from environment variables
+    transport = os.getenv("MCP_TRANSPORT", "stdio")
+    mcp_port = os.getenv("MCP_PORT", "8080")
+    service_port = os.getenv("SERVICE_PORT")
+
+    with tracer.start_as_current_span("mcp.server.start") as span:
+        add_span_attributes(
+            span,
+            **{
+                MCPAttributes.MCP_TRANSPORT: transport,
+                "server.port": service_port or mcp_port,
+            },
+        )
+
+        # Automatically detect optimal host binding
+        host = get_optimal_host_binding()
+
+        # Validate the host binding before starting
+        if not validate_host_binding(host):
+            logger.warning(
+                f"Host binding {host} validation failed, falling back to 0.0.0.0"
+            )
+            host = "0.0.0.0"
+
+        span.add_event(
+            "server_starting",
+            {
+                "transport": transport,
+                "host": host,
+                "port": service_port or mcp_port,
+            },
+        )
+
         try:
-            add_span_attributes(
-                span,
-                **{
-                    SpanAttributes.CODE_FUNCTION: "main",
-                },
-            )
-
-            # Set up signal handlers for graceful shutdown
-            setup_signal_handlers()
-
-            # Check for transport configuration
-            transport = os.getenv("MCP_TRANSPORT", "stdio").lower()
-            service_port = os.getenv("SERVICE_PORT")
-            mcp_port = os.getenv("MCP_PORT", "8080")
-
-            add_span_attributes(
-                span,
-                **{
-                    MCPAttributes.MCP_TRANSPORT: transport,
-                    "server.port": service_port or mcp_port,
-                },
-            )
-
-            # Automatically detect optimal host binding
-            host = get_optimal_host_binding()
-
-            # Validate the host binding before starting
-            if not validate_host_binding(host):
-                logger.warning(
-                    f"Host binding {host} validation failed, falling back to 0.0.0.0"
-                )
-                host = "0.0.0.0"
-
-            span.add_event(
-                "server_starting",
-                {
-                    "transport": transport,
-                    "host": host,
-                    "port": service_port or mcp_port,
-                },
-            )
-
             # If SERVICE_PORT is set, use HTTP transport with both HTTP and SSE endpoints
             if service_port:
                 port = int(service_port)
                 logger.info(
                     f"Starting MCP server with HTTP transport (both /mcp and /sse endpoints) on {host}:{port}"
                 )
-                try:
-                    # Use uvicorn to run the FastAPI app with both transports
-                    uvicorn.run(app, host=host, port=port, log_level="info")
-                except KeyboardInterrupt:
-                    logger.info("Shutting down gracefully...")
+                uvicorn.run(app, host=host, port=port, log_level="info")
             elif transport == "sse":
                 port = int(mcp_port)
                 logger.info(f"Starting MCP server with SSE transport on {host}:{port}")
-                try:
-                    mcp.run(
-                        transport="sse",
-                        host=host,
-                        port=port,
-                    )
-                except KeyboardInterrupt:
-                    logger.info("Shutting down gracefully...")
+                # FastMCP v2.x uses run_http_async for SSE
+                asyncio.run(mcp.run_http_async(host=host, port=port))
             elif transport == "http":
                 port = int(mcp_port)
                 logger.info(
                     f"Starting MCP server with HTTP transport (both /mcp and /sse endpoints) on {host}:{port}"
                 )
-                try:
-                    # Use uvicorn to run the FastAPI app with both transports
-                    uvicorn.run(app, host=host, port=port, log_level="info")
-                except KeyboardInterrupt:
-                    logger.info("Shutting down gracefully...")
+                uvicorn.run(app, host=host, port=port, log_level="info")
             else:
                 # Default to stdio transport
                 logger.info("Starting MCP server with STDIO transport")
-                try:
-                    mcp.run()
-                except KeyboardInterrupt:
-                    logger.info("Shutting down gracefully...")
-                    sys.exit(0)
+                mcp.run()
+        except KeyboardInterrupt:
+            logger.info("Shutting down gracefully...")
         except Exception as e:
             set_span_error(span, e)
             logger.error("Failed to start MCP server", exc_info=True)

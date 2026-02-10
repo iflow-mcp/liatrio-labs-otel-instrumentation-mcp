@@ -1,9 +1,9 @@
 [project]
-name = "otel-instrumentation-mcp"
+name = "iflow-mcp_liatrio-labs-otel-instrumentation-mcp"
 version = "0.5.0"
 description = "OpenTelemetry Instrumentation MCP Server"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 dependencies = [
     "mcp>=1.1.0",
     "fastmcp>=0.5.0",
@@ -36,7 +36,7 @@ dev = [
 ]
 
 [project.scripts]
-otel-instrumentation-mcp = "otel_instrumentation_mcp.main:main"
+iflow-mcp_liatrio-labs-otel-instrumentation-mcp = "otel_instrumentation_mcp.main:main"
 
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
